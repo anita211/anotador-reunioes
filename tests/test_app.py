@@ -18,15 +18,20 @@ class FakeRecorder:
         self.cancelled = 0
         self.starts = 0
         self.is_broken = False
+        self.changed = False
 
     def broken(self):
         return self.is_broken
+
+    def devices_changed(self):
+        return self.changed
 
     def start(self):
         if self.fail:
             raise OSError("sem dispositivo")
         self.active = True
         self.is_broken = False
+        self.changed = False
         self.starts += 1
 
     def stop(self):
@@ -133,6 +138,30 @@ def test_broken_device_restart_stays_in_same_job(make):
     c.tick(116 + HOLD_SECONDS + 1)
     parts, _ = q.get_nowait()
     assert len(parts) == 2
+
+
+def test_default_device_change_reopens_in_same_job(make):
+    c, probe, warns, q = make()
+    probe.mic, probe.title = True, "Meet - abc"
+    c.tick(0)
+    c.recorder.changed = True          # AirPods viraram o padrão do Windows
+    c.tick(3)
+    assert c.recorder.active and c.recorder.starts == 2
+    assert len(warns) == 1 and c.ended_calls == [] and q.empty()
+    probe.mic, probe.title = False, None
+    c.tick(100)
+    c.tick(116)
+    c.tick(116 + HOLD_SECONDS + 1)
+    parts, title = q.get_nowait()
+    assert len(parts) == 2 and title == "Meet - abc"
+
+
+def test_default_device_change_also_reopens_manual_recording(make):
+    c, probe, warns, q = make()
+    c.manual_start(0)
+    c.recorder.changed = True
+    c.tick(3)
+    assert c.recorder.active and c.recorder.starts == 2 and q.empty()
 
 
 def test_cancel_discards_whole_job_including_earlier_parts(make):

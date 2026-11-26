@@ -64,8 +64,8 @@ class Controller:
                     self.detector.interrupt(now)
                     self._stop_part()
                     self._held_since = now
-                elif self.recorder.broken():
-                    log.warning("dispositivo de áudio caiu; reabrindo no dispositivo atual")
+                elif self.recorder.broken() or self.recorder.devices_changed():
+                    log.warning("dispositivo de áudio mudou ou caiu; reabrindo no dispositivo padrão atual")
                     self._stop_part()
                     if not self._start_recorder(now):
                         self.detector.interrupt(now)

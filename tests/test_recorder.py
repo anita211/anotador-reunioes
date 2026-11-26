@@ -120,3 +120,25 @@ def test_broken_when_a_stream_stops(tmp_path):
     assert r.broken() is True
     rec = r.stop()
     assert rec.system_wav.exists() and rec.mic_wav.exists()
+
+
+def test_devices_changed_when_windows_default_switches(tmp_path):
+    from anotador.recorder import Recorder
+    ids = {"now": ("speakers", "laptop-mic")}
+    r = Recorder(tmp_path, pa_factory=lambda: _FakePA(), default_ids_fn=lambda: ids["now"])
+    r.start()
+    assert r.devices_changed() is False
+    ids["now"] = ("airpods-out", "airpods-mic")   # AirPods viraram o padrão
+    assert r.devices_changed() is True
+    r.stop()
+    assert r.devices_changed() is False           # parado: nada a reabrir
+
+
+def test_devices_changed_ignores_unknown_ids(tmp_path):
+    from anotador.recorder import Recorder
+    ids = {"now": ("speakers", "laptop-mic")}
+    r = Recorder(tmp_path, pa_factory=lambda: _FakePA(), default_ids_fn=lambda: ids["now"])
+    r.start()
+    ids["now"] = (None, None)                      # consulta falhou: não reabre à toa
+    assert r.devices_changed() is False
+    r.stop()

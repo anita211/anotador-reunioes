@@ -131,9 +131,34 @@ class _Track:
                     self._wav = None
 
 
+def default_endpoint_ids() -> tuple[str | None, str | None]:
+    """IDs dos dispositivos padrão do Windows agora: (saída, entrada)."""
+    try:
+        import comtypes
+        from pycaw.constants import EDataFlow, ERole
+        from pycaw.pycaw import AudioUtilities
+
+        try:
+            comtypes.CoInitialize()
+        except OSError:
+            pass
+        enum = AudioUtilities.GetDeviceEnumerator()
+        ids = []
+        for flow in (EDataFlow.eRender, EDataFlow.eCapture):
+            try:
+                ids.append(enum.GetDefaultAudioEndpoint(flow.value, ERole.eConsole.value).GetId())
+            except Exception:
+                ids.append(None)
+        return ids[0], ids[1]
+    except Exception:
+        return None, None
+
+
 class Recorder:
-    def __init__(self, work_dir: Path, pa_factory=None):
+    def __init__(self, work_dir: Path, pa_factory=None, default_ids_fn=default_endpoint_ids):
         self._pa_factory = pa_factory
+        self._default_ids_fn = default_ids_fn
+        self._ids_at_start: tuple[str | None, str | None] = (None, None)
         self._rec_dir = Path(work_dir) / "rec"
         self._pa = None
         self._tracks: list[_Track] = []
@@ -149,6 +174,7 @@ class Recorder:
         if self.active:
             return
         self._rec_dir.mkdir(parents=True, exist_ok=True)
+        self._ids_at_start = self._default_ids_fn()
         self._pa = (self._pa_factory or pyaudio.PyAudio)()
         try:
             wasapi = self._pa.get_host_api_info_by_type(pyaudio.paWASAPI)
@@ -169,6 +195,16 @@ class Recorder:
         except Exception:
             self._close_all()
             raise
+
+    def devices_changed(self) -> bool:
+        """True se o Windows trocou o dispositivo padrão (ex.: AirPods conectados) desde o início."""
+        if not self.active:
+            return False
+        now = self._default_ids_fn()
+        return any(
+            before is not None and current is not None and before != current
+            for before, current in zip(self._ids_at_start, now)
+        )
 
     def broken(self) -> bool:
         """True se algum stream parou (ex.: fone desconectado no meio da reunião)."""
