@@ -217,25 +217,42 @@ def _icon_image():
     return img
 
 
-def _worker(cfg: Config, jobs: queue.Queue) -> None:
-    from .pipeline import process_job, retry_pending
-    from .ui import notify_silent
+LOGIN_NOTICE_EVERY = 12 * 3600  # aviso de "Claude deslogado" no máximo a cada 12 h
+
+
+def _worker(cfg: Config, jobs: queue.Queue, tray: dict) -> None:
+    from .pipeline import pending_count, process_job, retry_pending
+    from .summarizer import needs_login
+    from .ui import notify_login_needed, notify_silent
+
+    last_login_notice = [0.0]
+
+    def on_summary_error(exc: Exception) -> None:
+        if needs_login(exc) and time.monotonic() - last_login_notice[0] > LOGIN_NOTICE_EVERY:
+            last_login_notice[0] = time.monotonic()
+            notify_login_needed()
+
+    def refresh_tooltip() -> None:
+        n = pending_count(cfg)
+        icon = tray.get("icon")
+        if icon is not None:
+            icon.title = f"Anotador — {n} resumo(s) pendente(s)" if n else "Anotador"
 
     try:
-        for path in retry_pending(cfg):
+        for path in retry_pending(cfg, on_summary_error=on_summary_error):
             notify_silent(path, True)
     except Exception:
         log.exception("erro ao refazer resumos pendentes")
+    refresh_tooltip()
     while True:
         parts, title = jobs.get()
         try:
-            path = process_job(
-                parts, title, cfg, notify=notify_silent
-            )
+            path = process_job(parts, title, cfg, notify=notify_silent, on_summary_error=on_summary_error)
             if path:
                 log.info("reunião salva: %s", path)
         except Exception:
             log.exception("erro ao processar %s", parts[0].mic_wav)
+        refresh_tooltip()
 
 
 def _poller(controller: Controller, stop: threading.Event) -> None:
@@ -281,7 +298,8 @@ def main() -> None:
         ended=notify_recording_ended,
     )
     stop = threading.Event()
-    threading.Thread(target=_worker, args=(cfg, jobs), daemon=True).start()
+    tray: dict = {}
+    threading.Thread(target=_worker, args=(cfg, jobs, tray), daemon=True).start()
     threading.Thread(target=_poller, args=(controller, stop), daemon=True).start()
 
     def on_quit(icon, _item):
@@ -300,4 +318,6 @@ def main() -> None:
         pystray.MenuItem("Sair", on_quit),
     )
     log.info("Anotador iniciado; monitorando %s", cfg.browser_exe)
-    pystray.Icon("anotador", _icon_image(), "Anotador", menu).run()
+    icon = pystray.Icon("anotador", _icon_image(), "Anotador", menu)
+    tray["icon"] = icon
+    icon.run()

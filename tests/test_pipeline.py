@@ -193,3 +193,22 @@ def test_tiny_job_is_dropped_without_note(setup):
     assert result is None and calls == []
     assert not rec.mic_wav.exists() and not rec.system_wav.exists()
     assert not cfg.output_dir.exists() or not list(cfg.output_dir.glob("*.md"))
+
+
+def test_pending_count(setup):
+    from anotador.pipeline import pending_count
+    cfg, rec = setup
+    assert pending_count(cfg) == 0
+    process_recording(rec, None, cfg, transcribe=fake_transcribe, summarize_fn=failing_summary)
+    assert pending_count(cfg) == 1
+
+
+def test_summary_error_callback_receives_exception(setup):
+    cfg, rec = setup
+    seen = []
+    process_recording(rec, None, cfg, transcribe=fake_transcribe, summarize_fn=failing_summary,
+                      on_summary_error=seen.append)
+    assert len(seen) == 1 and isinstance(seen[0], SummaryError)
+    seen.clear()
+    assert retry_pending(cfg, summarize_fn=failing_summary, on_summary_error=seen.append) == []
+    assert len(seen) == 1

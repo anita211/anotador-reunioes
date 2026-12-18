@@ -56,7 +56,8 @@ def _ask(text: str, claude_cmd: str, timeout: float, run) -> str:
     except (OSError, subprocess.TimeoutExpired) as e:
         raise SummaryError(str(e)) from e
     if result.returncode != 0 or not (result.stdout or "").strip():
-        raise SummaryError(f"claude saiu com código {result.returncode}: {(result.stderr or '')[:500]}")
+        detail = (result.stderr or "").strip() or (result.stdout or "").strip()
+        raise SummaryError(f"claude saiu com código {result.returncode}: {detail[:500]}")
     return result.stdout.strip()
 
 
@@ -78,3 +79,9 @@ def summarize(transcript: str, claude_cmd: str, timeout: float, run=subprocess.r
         return _ask(transcript, claude_cmd, timeout, run)
     partials = [_ask(c, claude_cmd, timeout, run) for c in _chunks(transcript)]
     return _ask("\n\n".join(partials), claude_cmd, timeout, run)
+
+
+def needs_login(error: Exception) -> bool:
+    """True quando o Claude CLI está deslogado (resolve com `claude` → /login)."""
+    text = str(error).lower()
+    return "not logged in" in text or "/login" in text

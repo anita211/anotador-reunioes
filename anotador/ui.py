@@ -99,3 +99,18 @@ def notify_recording_ended(title, started_at) -> None:
         WindowsToaster("Anotador de Reuniões").show_toast(toast)
     except Exception:
         log.exception("falha no aviso de fim da gravação")
+
+
+def notify_login_needed() -> None:
+    """Aviso visível: o Claude CLI está deslogado, então os resumos ficam parados."""
+    try:
+        from windows_toasts import Toast, ToastAudio, WindowsToaster
+
+        toast = Toast(
+            ["Resumos pausados: Claude deslogado",
+             "Abra um terminal, rode claude e digite /login. As transcrições estão salvas."],
+            audio=ToastAudio(silent=True),
+        )
+        WindowsToaster("Anotador de Reuniões").show_toast(toast)
+    except Exception:
+        log.exception("falha no aviso de login")

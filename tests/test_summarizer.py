@@ -63,3 +63,18 @@ def test_runs_claude_isolated_and_without_persistence():
     assert args[args.index("--tools") + 1] == ""
     assert "--strict-mcp-config" in args
     assert kw.get("cwd")
+
+
+def test_error_includes_stdout_when_stderr_empty():
+    # o claude escreve "Not logged in · Please run /login" no stdout, com stderr vazio
+    run = FakeRun(returncode=1, stdout="Not logged in · Please run /login")
+    run_stderr_empty = lambda args, **kw: subprocess.CompletedProcess(args, 1, "Not logged in · Please run /login", "")
+    with pytest.raises(SummaryError) as e:
+        summarize("x", "claude", 600, run=run_stderr_empty)
+    assert "Not logged in" in str(e.value)
+
+
+def test_login_problem_is_recognized():
+    from anotador.summarizer import needs_login
+    assert needs_login(SummaryError("claude saiu com código 1: Not logged in · Please run /login"))
+    assert not needs_login(SummaryError("claude saiu com código 1: timeout"))

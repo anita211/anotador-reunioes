@@ -43,6 +43,13 @@ def _shift(segments: list[Segment], offset: float) -> list[Segment]:
     return [Segment(s.start + offset, s.end + offset, s.text) for s in segments]
 
 
+def _safe(callback, *args) -> None:
+    try:
+        callback(*args)
+    except Exception:
+        log.exception("falha no aviso")
+
+
 def process_recording(rec: Recording, title: str | None, cfg: Config, **kwargs) -> Path | None:
     return process_job([rec], title, cfg, **kwargs)
 
@@ -56,6 +63,7 @@ def process_job(
     notify=lambda path, ok: None,
     on_start=lambda rec, title: None,
     duration_fn=_wav_seconds,
+    on_summary_error=lambda exc: None,
 ) -> Path | None:
     """Uma reunião = uma nota, mesmo que tenha sido gravada em várias partes."""
     first = parts[0]
@@ -88,8 +96,9 @@ def process_job(
 
     try:
         summary = summarize_fn(transcript, cfg.claude_cmd, cfg.claude_timeout_seconds)
-    except Exception:
+    except Exception as exc:
         log.exception("resumo falhou; fica pendente")
+        _safe(on_summary_error, exc)
         notify(path, False)
         return path
 
@@ -99,7 +108,7 @@ def process_job(
     return path
 
 
-def retry_pending(cfg: Config, summarize_fn=summarize) -> list[Path]:
+def retry_pending(cfg: Config, summarize_fn=summarize, on_summary_error=lambda exc: None) -> list[Path]:
     """Tenta de novo os resumos que falharam; devolve os arquivos que ficaram prontos."""
     pending = _pending_dir(cfg)
     if not pending.is_dir():
@@ -118,11 +127,18 @@ def retry_pending(cfg: Config, summarize_fn=summarize) -> list[Path]:
         transcript = read_transcript(md)
         try:
             summary = summarize_fn(transcript, cfg.claude_cmd, cfg.claude_timeout_seconds)
-        except Exception:
+        except Exception as exc:
             log.exception("resumo pendente falhou de novo")
+            _safe(on_summary_error, exc)
             continue
         started_at = datetime.fromisoformat(info["started_at"])
         write_meeting(md.parent, started_at, info.get("title"), summary, transcript, path=md)
         marker.unlink(missing_ok=True)
         done.append(md)
     return done
+
+
+def pending_count(cfg: Config) -> int:
+    """Quantas notas ainda esperam o resumo."""
+    d = _pending_dir(cfg)
+    return len(list(d.glob("*.json"))) if d.is_dir() else 0
